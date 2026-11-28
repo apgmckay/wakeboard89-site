@@ -1322,10 +1322,10 @@ musicOn = musicMode === 'synth';   // musicOn now means the synth specifically
 /* ---------- the soundtrack: tracks by Pangolin, played as a shuffled playlist that runs from the menu into the rides.
    They go through the same muffling filter as the synth, so pausing or wiping out still dulls the music ---------- */
 const TRACKS = [{f: 'music/taw.mp3', name: 'T\u2206w'}, {f: 'music/gogolithic-mass.mp3', name: 'GOgOlithic M\u0394ss'}, {f: 'music/pangolin-sleeps.mp3', name: 'P\u0394ngOlin Sleeps'}];   // (gold-tape remixes plug in here with gold: '<storage key>'; none for now)
-/* ---------- more music from the server: on load the game asks wakeboard89.pixelmullet.co.uk for its track list
+/* ---------- more music from the server: on load the game asks wakeboard89.pixelmullet.com for its track list
    (music/tracks.json) and any tracks it doesn't already have join the shuffle, streamed from there. So new music can be
    added to the site at any time without a new build of the game. No signal, or no list: just the built-in tracks ---------- */
-const MUSIC_HOST = /(^|\.)pixelmullet\.co\.uk$/.test(location.hostname) ? '' : 'https://wakeboard89.pixelmullet.co.uk';
+const MUSIC_HOST = /(^|\.)pixelmullet\.com$/.test(location.hostname) ? '' : 'https://wakeboard89.pixelmullet.com';
 const trackBase = f => String(f).split('/').pop().toLowerCase();
 // the built-in tracks play from the copies that ship with the game; only if a copy isn't there (a build without the
 // music folder) does the game try the same file on the site instead
@@ -2972,11 +2972,11 @@ function boardHTML(board, mine){
     return `<div class="row${me ? ' me' : ''}"><span class="rk">${i + 1}</span><span class="nm">${name}</span><span class="tp">${r.t || 0}/${STARS}</span><span class="sc">${r.s.toLocaleString()}</span></div>`;
   }).join('') + '</div>';
 }
-/* ---------- the global leaderboard: finished runs are sent to wakeboard89.pixelmullet.co.uk (a Cloudflare Pages
+/* ---------- the global leaderboard: finished runs are sent to wakeboard89.pixelmullet.com (a Cloudflare Pages
    Function with a D1 database). The board on the results card switches between You (this device) and Everyone.
    A score is sent once you leave the results card (so any change to your initials goes with it), when you switch to
    Everyone, after 20 seconds, or as the page closes; if there's no signal it waits and goes next time ---------- */
-const SCORE_API = /(^|\.)pixelmullet\.co\.uk$/.test(location.hostname) ? '/api/v1' : 'https://wakeboard89.pixelmullet.co.uk/api/v1';
+const SCORE_API = /(^|\.)pixelmullet\.com$/.test(location.hostname) ? '/api/v1' : 'https://wakeboard89.pixelmullet.com/api/v1';
 let BOARD_VIEW = (() => { try { return localStorage.getItem('glassoff-boardview') === 'all' ? 'all' : 'you'; } catch (e) { return 'you'; } })();
 let subTimer = 0;
 const globalLake = () => boardId() + (DARK ? '-dark' : '');
