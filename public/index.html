@@ -3,9 +3,15 @@
 .home .logo .badge{height:224px;width:auto}
 </style></head><body>
 <title>Wakeboard 1989</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Kaushan+Script&family=Barlow+Condensed:wght@500;700&family=Pixelify+Sans:wght@500&family=VT323&family=Mr+Dafoe&display=swap" rel="stylesheet">
+<style>/* fonts bundled with the app, so it all works offline */
+@font-face{font-family:'Bowlby One';src:url(fonts/BowlbyOne-Regular.ttf);font-display:block}
+@font-face{font-family:'Kaushan Script';src:url(fonts/KaushanScript-Regular.ttf);font-display:block}
+@font-face{font-family:'Barlow Condensed';font-weight:500;src:url(fonts/BarlowCondensed-Medium.ttf)}
+@font-face{font-family:'Barlow Condensed';font-weight:700;src:url(fonts/BarlowCondensed-Bold.ttf)}
+@font-face{font-family:'Pixelify Sans';src:url(fonts/PixelifySans.ttf)}
+@font-face{font-family:'VT323';src:url(fonts/VT323-Regular.ttf)}
+@font-face{font-family:'Mr Dafoe';src:url(fonts/MrDafoe-Regular.ttf)}
+</style>
 <style>
 /* Layout: full-bleed top-down lake canvas, a thin HUD strip pinned top, one overlay card for start/results */
 :root{
@@ -655,7 +661,7 @@ body.attract .hud{opacity:0;transition:opacity .6s}
 
 <canvas id="intro" hidden aria-label="Intro: four friends drive down to the lake"></canvas>
 <button class="skip" id="skip" type="button" hidden>Skip</button>
-<div class="tapstart" id="tapStart" role="button" tabindex="0" aria-label="Tap to start"><b>Tap to start</b><span>&#9835; sound on</span></div>
+
 
 <div class="overlay" id="overlay">
   <button class="peekbtn" id="peek" type="button" aria-label="Hide the menu to see the lake"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg></button>
@@ -676,16 +682,37 @@ body.attract .hud{opacity:0;transition:opacity .6s}
 
 <script>
 (() => {
-const cv = document.getElementById('lake'), ctx = cv.getContext('2d');
+const cv = document.getElementById('lake'), MAIN = cv.getContext('2d');
+let ctx = MAIN;   // what everything draws into: normally the screen, briefly a low-resolution layer (see lowRes)
+/* ---------- low-resolution layers: soft, full-screen stuff (the lake bed and its tints, the evening light, the fog) is
+   drawn into a smaller canvas and laid onto the screen in one go. Phones are limited by how many screen-sized layers
+   they can paint each frame, and these are smooth enough that nobody can tell they're drawn at half or quarter size ---------- */
+const LOWRES = {};
+function lowRes(name, q, fn){
+  const pw = Math.max(1, Math.ceil(cv.width * q)), ph = Math.max(1, Math.ceil(cv.height * q));
+  let L = LOWRES[name];
+  if (!L) { const c = document.createElement('canvas'); L = LOWRES[name] = {c, g: c.getContext('2d')}; }
+  if (L.c.width !== pw || L.c.height !== ph) { L.c.width = pw; L.c.height = ph; }
+  const g = L.g, m = MAIN.getTransform();
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, pw, ph);
+  g.setTransform(m.a * pw / cv.width, m.b * ph / cv.height, m.c * pw / cv.width, m.d * ph / cv.height, m.e * pw / cv.width, m.f * ph / cv.height);
+  ctx = g;
+  try { fn(); } finally { ctx = MAIN; }
+  MAIN.save(); MAIN.setTransform(1, 0, 0, 1, 0, 0); MAIN.globalAlpha = 1; MAIN.globalCompositeOperation = 'source-over'; MAIN.imageSmoothingEnabled = true;
+  MAIN.drawImage(L.c, 0, 0, cv.width, cv.height); MAIN.restore();
+}
 const $ = id => document.getElementById(id);
 const TAU = Math.PI * 2, MAXT = 1.38, SAFE = 0.95, PHI = 0.25, SPEED = 300, G = 950;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let W = 0, H = 0, dpr = 1, u = 1, L = 200, bx = 0, by = 0, py = 0;
 let glints = [], wavelets = [];
 
+// the screen's sharpness: up to twice the page's pixels, less on a phone that's struggling to keep up (see perfWatch)
+let DPR_CAP = 2;
+try { const v = +localStorage.getItem('glassoff-res'); if (v >= 1 && v <= 2) DPR_CAP = v; } catch (e) {}
 function resize(){
   try { reefReset(); } catch (e) {}
-  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  dpr = Math.min(window.devicePixelRatio || 1, 2, DPR_CAP);
   W = cv.clientWidth; H = cv.clientHeight;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   u = Math.max(0.6, Math.min(W / 420, H / 820, 1.5));
@@ -1364,7 +1391,7 @@ function trackSwitch(i){
   trk.gain.gain.setTargetAtTime(0, AC.currentTime, .15);
   clearTimeout(trk.swT); trk.swT = setTimeout(() => { trk.i = trk.order.indexOf(i); trackLoad(); trackPlay(); }, 550);
 }
-let trk = null;
+let trk = null, musicLive = false;   // musicLive: the intro has begun, so music may play from here on
 const TRACK_URL = {}, TRACK_GET = {};
 function prefetchTrack(f){
   const get = u => fetch(u).then(r => r.ok ? r.blob() : null).catch(() => null);
@@ -1381,7 +1408,11 @@ function initTracks(){
   src.connect(tone).connect(gain).connect(AC.destination);
   const order = TRACKS.map((_, i) => i).filter(trackOk).sort(() => Math.random() - .5);
   trk = {el, tone, gain, order, i: 0, toneT: 0};
-  el.addEventListener('ended', () => { trk.i = (trk.i + 1) % order.length; trackLoad(); trackPlay(); });
+  el.addEventListener('ended', () => {
+    if (S.state === 'title' && order[trk.i] === INTRO_TRACK) { el.currentTime = 0; trackPlay(); return; }   // the menu keeps its song going round
+    let n = 0; do { trk.i = (trk.i + 1) % order.length; } while (order[trk.i] === INTRO_TRACK && ++n < order.length);   // rides move on to another, not the menu's song
+    trackLoad(); trackPlay();
+  });
   // a track that won't load. A built-in one tries its copy on the site; one that only lives on the site (no signal, or
   // it's been taken down) just leaves the playlist without a word. Then on to the next, slowly, and once every track has
   // failed in a row stop trying rather than flicking through the titles for ever
@@ -1402,8 +1433,29 @@ function trackLoad(){ const t = TRACKS[trk.order[trk.i]], f = t.f, src = TRACK_U
   // a track streamed from the site (not yet fetched whole) needs asking for with CORS, or the game's sound chain plays it silent
   if (/^https?:\/\//.test(src) && !src.startsWith(location.origin)) trk.el.crossOrigin = 'anonymous'; else trk.el.removeAttribute('crossorigin');
   trk.el.src = src; nowPlayingUi(); prefetchTrack(TRACKS[trk.order[(trk.i + 1) % trk.order.length]].f); }
-function trackPlay(){
+// the menu's song is the intro's, PΔngOlin Sleeps. While it plays, the next ride's track is picked at random from the rest
+// (built-in or from the server) and downloaded, so it's ready the moment you set off
+function pickRide(){
+  if (!trk) return;
+  const pool = trk.order.filter(i => i !== INTRO_TRACK && trackOk(i));
+  if (!pool.length) { trk.ride = null; return; }
+  trk.ride = pool[Math.floor(Math.random() * pool.length)];
+  prefetchTrack(TRACKS[trk.ride].f);
+}
+function rideMusic(){   // setting off from the menu: over to the ride's track (a restart keeps whatever's on)
   if (!trk || musicMode !== 'tracks') return;
+  if (trk.order[trk.i] !== INTRO_TRACK) return;
+  if (trk.ride == null || !trk.order.includes(trk.ride)) pickRide();
+  if (trk.ride != null) trackSwitch(trk.ride);
+  trk.ride = null;
+}
+function menuMusic(){   // back to the menu: back to its song, and a fresh pick for the next ride
+  if (!trk || musicMode !== 'tracks') return;
+  if (trk.order[trk.i] !== INTRO_TRACK) trackSwitch(INTRO_TRACK);
+  pickRide();
+}
+function trackPlay(){
+  if (!trk || musicMode !== 'tracks' || !musicLive) return;   // nothing plays over the Pixel Mullet splash
   trk.wantPlay = true;
   const p = trk.el.play(); if (p && p.catch) p.catch(() => {});   // the browser may want a tap first; we try again on the next one
   setTrackLevel();
@@ -1463,11 +1515,11 @@ function introMusicSync(){
   if (!trk.el.paused && trk.el.readyState >= 2 && Math.abs(trk.el.currentTime - introWant()) > .25) trk.el.currentTime = introWant();
 }
 addEventListener('pointerdown', () => {
-  if (!trk || musicMode !== 'tracks' || !trk.el.paused || document.hidden) return;
+  if (!trk || !musicLive || musicMode !== 'tracks' || !trk.el.paused || document.hidden) return;
   if (trk.intro && introOn && introT < INTRO_TITLE - .4) { try { trk.el.currentTime = introWant(); } catch (e) {} }
   trackPlay();
 }, true);
-document.addEventListener('visibilitychange', () => { if (!trk) return; if (document.hidden) trk.el.pause(); else if (musicMode === 'tracks') trackPlay(); });   // no music playing on in a pocket
+document.addEventListener('visibilitychange', () => { if (!trk) return; if (document.hidden) trk.el.pause(); else if (musicMode === 'tracks' && musicLive) trackPlay(); });   // no music playing on in a pocket
 const strings = new Map();
 function pluckBuffer(m){
   // Karplus-Strong plucked string, rendered once per note and reused
@@ -2197,6 +2249,7 @@ function begin(){
   slowReset();
   S.gulls = []; S.gullFx = []; S.gullT = 0; S.featDodge = 0;
   S.goldNew = null;
+  rideMusic();
   if (COURSE.goldTrack != null) { const gi = COURSE.goldTrack; prefetchTrack(TRACKS[gi].f); if (goldOpen(gi)) trackSwitch(gi); }   // the lake's own remix, once you've found its gold tape
   S.unlockSnap = unlockedIds();
   updateHud(true);
@@ -2264,7 +2317,7 @@ let LOGO_SRC = '';
 function resultsLogo(){ if (!LOGO_SRC) { const im = document.getElementById('logoImg'); LOGO_SRC = im ? im.src : ''; } return LOGO_SRC ? `<img class="reslogo" src="${LOGO_SRC}" alt="Wakeboard 1989">` : ''; }
 function resultsLook(on = true){ $('card').classList.toggle('res', on); $('overlay').classList.toggle('resov', on); }
 resultsLogo();
-function showHome(){ if (S.jy) { S.jy = null; selectCourse('mangrove'); } resultsLook(false); document.body.classList.remove('peeking'); replayStop(true); $('card').innerHTML = HOME_HTML; renderCourses.done = false; bindHome(); }
+function showHome(){ menuMusic(); if (S.jy) { S.jy = null; selectCourse('mangrove'); } resultsLook(false); document.body.classList.remove('peeking'); replayStop(true); $('card').innerHTML = HOME_HTML; renderCourses.done = false; bindHome(); }
 // the next lake along that's open, if there is one
 function nextCourse(){
   const i = COURSES.indexOf(COURSE);
@@ -2868,11 +2921,14 @@ function drawWaterBlend(cam){
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, `rgba(${far},${a})`); g.addColorStop(.55, `rgba(${blendAt(cols, k + .09)},${a * .85})`); g.addColorStop(1, `rgba(${near},${a * .75})`);
   ctx.save(); ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = g; ctx.fillRect(cam, 0, W, H); ctx.restore();
-  ctx.fillStyle = g; ctx.fillRect(cam, 0, W, H);
-  // and a warmer pool of colour on the water toward the sun
-  const sky = skyNow(), sx = cam + W * sky.x, pool = ctx.createRadialGradient(sx, 0, 10, sx, 0, H * .8);
-  pool.addColorStop(0, `rgba(${blendAt(cols, k + .3)},${a * .9})`); pool.addColorStop(1, `rgba(${blendAt(cols, k + .3)},0)`);
-  ctx.fillStyle = pool; ctx.fillRect(cam, 0, W, H);
+  // the plain colour wash and a warmer pool toward the sun are drawn with the sun's glow, in one soft layer (sunLight)
+  const sky = skyNow(), sx = cam + W * sky.x;
+  return c => {
+    c.fillStyle = g; c.fillRect(cam, 0, W, H);
+    const pool = c.createRadialGradient(sx, 0, 10, sx, 0, H * .8);
+    pool.addColorStop(0, `rgba(${blendAt(cols, k + .3)},${a * .9})`); pool.addColorStop(1, `rgba(${blendAt(cols, k + .3)},0)`);
+    c.fillStyle = pool; c.fillRect(cam, 0, W, H);
+  };
 }
 function skyNow(){
   const sk = SKIES[COURSE.id] || SKIES.home;
@@ -5578,6 +5634,7 @@ function drawMist(cam){
   const lvl = mistLevel(); if (!lvl || !S.mist || !S.mist.length) return;
   const spr = mistSprites(), sky = skyNow(), sunX = cam + W * sky.x;
   const nightDim = 1 - .5 * phosNight();   // fog in the dark only catches a little moonlight
+  lowRes('mist', .4, () => {   // soft, overlapping banks of fog: drawn at half size in one layer
   ctx.save();
   for (const m of S.mist) {
     const a = m.a * lvl * (1 - m.thin) * nightDim; if (a < .01) continue;
@@ -5599,6 +5656,7 @@ function drawMist(cam){
   g.addColorStop(0, `rgba(${mg ? '216,230,210' : '232,238,236'},${(mg ? .4 : .17) * lvl})`); g.addColorStop(1, `rgba(${mg ? '216,230,210' : '232,238,236'},0)`);
   ctx.fillStyle = g; ctx.fillRect(cam, 0, W, H * .7);
   if (mg && lvl > .3) { ctx.fillStyle = `rgba(214,228,208,${.16 * (lvl - .3) / .6})`; ctx.fillRect(cam, 0, W, H); }   // and late on, the whole creek is close and milky
+  });
 }
 
 /* ---------- lens flare: when the rider gets big air (up close to the lens), a soft violet-blue flare blooms. Its
@@ -6716,10 +6774,10 @@ function drawTallGrass(){   // the meadow on the banks, Ghibli style: flowing au
   for (let mi = Math.floor(mBot * 2) / 2; mi <= mTop; mi += .5) {
     for (const sd of [-1, 1]) {
       const ca = chanAt(mi); if (ca.k < .2) continue;
-      for (let j = 0; j < 6; j++) {   // six tufts a row (the blades run a touch longer to keep the bank covered)
+      for (let j = 0; j < 4; j++) {   // four tufts a row, the blades a little longer to keep the bank covered
         const key = mi * 29.3 + sd * 7.7 + j * 3.1, m = mi + hash(key) * .5, dd = 2 * u + Math.pow(hash(key + 1), 1.25) * W * .55, x = bankX(m, sd, dd), y = yAtM(m);
         if (x < cam - 20 * u || x > cam + W + 20 * u) continue;
-        const g = windAt(x, y, t), l0 = (9 + hash(key + 2) * 9) * u;
+        const g = windAt(x, y, t), l0 = (11 + hash(key + 2) * 10) * u;
         for (let b = 0; b < 4; b++) {
           // calm: a loose upright tuft; as the gust arrives the whole tuft streams over downwind and lengthens
           const a = WIND_A + ((b - 1.5) * .42 + (hash(key + b) - .5) * .4) * (1 - g * .75) + Math.sin(t * 6 + key + b) * .05 * (.4 + g) - 1.05 * (1 - g);
@@ -7626,15 +7684,21 @@ function drawLensDew(){
   g.addColorStop(0, 'rgba(232,240,240,0)'); g.addColorStop(1, `rgba(232,240,240,${.22 * k})`);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   // and fine beads of condensation, thickest toward the edges, coming and going slowly
-  const t = S.time;
+  const t = S.time, NB = 6, dark = [], lit = [];   // the beads go in a few batches by brightness: a dozen fills, not hundreds
   for (let i = 0; i < 170; i++) {
     const x = hash(i * 3.17) * W, y = hash(i * 7.91) * H, ex = Math.abs(x / W - .5) * 2, ey = Math.abs(y / H - .5) * 2, edge = Math.max(ex, ey);
     if (hash(i * 1.3) > .25 + edge * .75) continue;
     const life = .5 + .5 * Math.sin(t * (.15 + hash(i * 5.3) * .2) + i), a = k * life * (.35 + edge * .45);
     if (a < .04) continue;
-    const r = (1 + hash(i * 2.2) * 2.2) * u;
-    ctx.fillStyle = `rgba(20,40,48,${.18 * a})`; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
-    ctx.fillStyle = `rgba(245,250,250,${.55 * a})`; ctx.beginPath(); ctx.arc(x - r * .3, y - r * .3, r * .45, 0, TAU); ctx.fill();
+    const r = (1 + hash(i * 2.2) * 2.2) * u, b = Math.min(NB - 1, Math.floor(a * NB));
+    const D = dark[b] || (dark[b] = new Path2D()), Lp = lit[b] || (lit[b] = new Path2D());
+    D.moveTo(x + r, y); D.arc(x, y, r, 0, TAU);
+    Lp.moveTo(x - r * .3 + r * .45, y - r * .3); Lp.arc(x - r * .3, y - r * .3, r * .45, 0, TAU);
+  }
+  for (let b = 0; b < NB; b++) {
+    const a = (b + .5) / NB;
+    if (dark[b]) { ctx.fillStyle = `rgba(20,40,48,${(.18 * a).toFixed(3)})`; ctx.fill(dark[b]); }
+    if (lit[b]) { ctx.fillStyle = `rgba(245,250,250,${(.55 * a).toFixed(3)})`; ctx.fill(lit[b]); }
   }
 }
 
@@ -8512,6 +8576,7 @@ function drawUnder(cam){
   const t = S.time;
   // the bed: colour blends in from the biome ahead as it scrolls toward you
   const top = biomeMix(metresAtBedY(0)), mid = biomeMix(metresAtBedY(H * .5)), bot = biomeMix(metresAtBedY(H));
+  lowRes('under', .5, () => {   // the floor, caustics, fish, kelp and the depth tint over them: soft background, drawn at half size
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, rgb(top.bed)); g.addColorStop(.5, rgb(mid.bed)); g.addColorStop(1, rgb(bot.bed));
   ctx.fillStyle = g; ctx.fillRect(cam, 0, W, H);
@@ -8547,7 +8612,8 @@ function drawUnder(cam){
   const wg = ctx.createLinearGradient(0, 0, 0, H);
   wg.addColorStop(0, rgb(top.tint, top.a + .1)); wg.addColorStop(.5, rgb(mid.tint, mid.a + .04)); wg.addColorStop(1, rgb(bot.tint, bot.a + .08));
   ctx.fillStyle = wg; ctx.fillRect(cam, 0, W, H);
-  if (COURSE.id === 'mangrove') { drawMRoots(cam, t, mid); drawPiranhas(mid); drawSnakesUnder(mid); drawSilt(cam, mid); }   // roots at mid depth, then the silt they're half lost in
+  if (COURSE.id === 'mangrove') { drawMRoots(cam, t, mid); drawPiranhas(mid); drawSnakesUnder(mid); drawSilt(cam, mid); }   // roots at mid depth, then the silt they're half lost in (murky, so in the soft layer too)
+  });
   // the kelp canopy floats at the surface but stays in the background palette: muted olive, then a thin veil of water
   for (const o of S.bed) if (o.type === 'kelp') drawCanopy(o, cam, t);
   drawKraken();
@@ -8578,17 +8644,20 @@ function draw(){
   drawUnder(cam);
   if (DARK) { ctx.fillStyle = 'rgba(8,12,38,.46)'; ctx.fillRect(cam, 0, W, H); }   // night
   drawPhosNight(cam);
-  drawWaterBlend(cam);
+  const blendWash = drawWaterBlend(cam);
   drawPhosGlow();
   // the sun's glow on the surface, coloured by the time of day on this course
   const sky = skyNow(), sunX = cam + W * sky.x, sc = sky.col.join(','), off = sunPath(sunX, cam), sunY = -H * .1;
-  const sh = ctx.createRadialGradient(sunX, -H * .12, 10, sunX, -H * .12, H * .95);
-  sh.addColorStop(0, `rgba(${sc},${.3 * sky.k})`); sh.addColorStop(.5, `rgba(${sc},${.08 * sky.k})`); sh.addColorStop(1, `rgba(${sc},0)`);
-  ctx.fillStyle = sh; ctx.fillRect(cam, 0, W, H);
-  // where the sun sits, a warm hot spot glowing in from just above the top edge
-  const hot = ctx.createRadialGradient(sunX, -14 * u, 4 * u, sunX, -14 * u, 120 * u);
-  hot.addColorStop(0, `rgba(255,250,235,${.55 * sky.k})`); hot.addColorStop(.25, `rgba(${sc},${.35 * sky.k})`); hot.addColorStop(1, `rgba(${sc},0)`);
-  ctx.fillStyle = hot; ctx.fillRect(sunX - 120 * u, 0, 240 * u, 110 * u);
+  lowRes('light', .25, () => {   // the colour wash, the sun's glow and its hot spot: all smooth gradients, in one quarter-size layer
+    if (blendWash) blendWash(ctx);
+    const sh = ctx.createRadialGradient(sunX, -H * .12, 10, sunX, -H * .12, H * .95);
+    sh.addColorStop(0, `rgba(${sc},${.3 * sky.k})`); sh.addColorStop(.5, `rgba(${sc},${.08 * sky.k})`); sh.addColorStop(1, `rgba(${sc},0)`);
+    ctx.fillStyle = sh; ctx.fillRect(cam, 0, W, H);
+    // where the sun sits, a warm hot spot glowing in from just above the top edge
+    const hot = ctx.createRadialGradient(sunX, -14 * u, 4 * u, sunX, -14 * u, 120 * u);
+    hot.addColorStop(0, `rgba(255,250,235,${.55 * sky.k})`); hot.addColorStop(.25, `rgba(${sc},${.35 * sky.k})`); hot.addColorStop(1, `rgba(${sc},0)`);
+    ctx.fillStyle = hot; ctx.fillRect(sunX - 120 * u, 0, 240 * u, 110 * u);
+  });
   drawSwells(cam);
   // the sun on the water: no beam, just the faces of small wavelets catching the light where they face the sun.
   // Each wavelet is a short curved crest that rolls with the surface; brightness falls off away from the sun's line
@@ -10721,6 +10790,7 @@ function endIntro(){
   if (!introOn) return;
   introOn = false; IC.hidden = true; $('skip').hidden = true;
   if (trk && trk.intro) { trk.intro = false; if (trk.el.paused && musicMode === 'tracks') trackPlay(); }
+  setTimeout(pickRide, 3000);   // the server's list is in by now: choose the first ride's track and start downloading it
   try { localStorage.setItem('glassoff-intro', 'seen'); } catch (e) {}
   const cb = introDone; introDone = null; if (cb) cb();
 }
@@ -10761,6 +10831,7 @@ function menuReveal(){
   requestAnimationFrame(step);
 }
 function playIntro(then){
+  musicLive = true;
   initAudio(); initMusic();
   introT = 0; introMusic();
   introOn = true; introT = 0; introScene = 0; introDone = then;
@@ -10795,8 +10866,25 @@ let mapTick = 0;
 
 let last = performance.now();
 let frameErrs = 0, LAST_ERR = '';
+/* ---------- keeping it smooth on slower phones: while you ride, the game times its frames. If they keep coming slower
+   than about 45 a second, it draws the screen a step less sharp (fewer pixels to paint each frame), down to a floor that
+   still looks clean, and remembers that for next time ---------- */
+const PERF = {n: 0, ms: 0, t0: 0, lastDrop: 0};
+function perfWatch(ms){
+  const now = performance.now();
+  if (S.state !== 'play' || S.paused || document.hidden || ms <= 0 || ms > 250 || now - (S.runT0 || 0) < 2500) { PERF.n = 0; PERF.ms = 0; PERF.t0 = now; return; }
+  PERF.n++; PERF.ms += ms;
+  if (now - PERF.t0 < 3000) return;
+  const avg = PERF.ms / PERF.n; PERF.n = 0; PERF.ms = 0; PERF.t0 = now;
+  if (avg > 22 && dpr > 1.25 && now - PERF.lastDrop > 4000) {
+    PERF.lastDrop = now; DPR_CAP = Math.max(1.25, Math.round((dpr - .25) * 4) / 4);
+    try { localStorage.setItem('glassoff-res', String(DPR_CAP)); } catch (e) {}
+    resize();
+  }
+}
 function frame(t){
   requestAnimationFrame(frame);   // schedule first, so one bad frame can never stop the game
+  perfWatch(t - last);
   const dt = Math.max(0, Math.min(0.033, (t - last) / 1000)); last = t;   // the first frame after a load can arrive "before" last
   try {
     S.frameDt = dt; slowTick(S.paused ? 0 : dt); attractTick(dt);
@@ -10814,21 +10902,35 @@ function frame(t){
   }
 }
 try { selectCourse(localStorage.getItem('glassoff-course') || 'home'); } catch (e) { selectCourse('home'); }
+/* ---------- running as an Android app: the back button pauses (or backs out of a menu), and the screen stays awake while you ride ---------- */
+(() => {
+  const C = window.Capacitor, App = C && C.Plugins && C.Plugins.App;
+  if (App) App.addListener('backButton', () => {
+    if (!$('designer').hidden) { closeDesigner(); return; }
+    if (!$('pause').hidden) { closePause(); return; }
+    if (introOn) { endIntro(); return; }
+    if (S.state === 'play' && !S.paused) { openPause(); return; }
+    if (!$('mp').hidden || !$('horse').hidden) { $('quit').click(); return; }
+    App.exitApp();
+  });
+  let lock = null;
+  const wake = async () => { try { if (navigator.wakeLock && !lock && document.visibilityState === 'visible') { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) {} };
+  addEventListener('pointerdown', wake, true); document.addEventListener('visibilitychange', wake);
+})();
 bindHome();
 resize();
 requestAnimationFrame(frame);
 // straight from the Pixel Mullet splash into the sunrise intro, then the menu
 let gestureSeen = false;
 addEventListener('pointerdown', () => { gestureSeen = true; }, true); addEventListener('keydown', () => { gestureSeen = true; }, true);
-// the very first tap: it unlocks sound, then the Pixel Mullet card plays, sparkle and all
-{
-  const tp = $('tapStart');
-  const first = e => { if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); tp.removeEventListener('click', first); tp.removeEventListener('keydown', first); gestureSeen = true; initAudio(); prefetchTrack(TRACKS[2].f); unlockTrack(); tp.hidden = true; dispatchEvent(new Event('pm-start')); };
-  tp.addEventListener('click', first); tp.addEventListener('keydown', first); tp.focus();
-}
+// no tap to start: the Pixel Mullet card plays straight away. The app is allowed sound from the off; a web browser holds
+// sound back until the first touch, so there the splash is silent and the intro's song comes in on the first tap
+initAudio(); prefetchTrack(TRACKS[INTRO_TRACK].f);
+{ const wake = () => { if (AC && AC.state === 'suspended') AC.resume(); }; addEventListener('pointerdown', wake, true); addEventListener('keydown', wake, true); }
+dispatchEvent(new Event('pm-start'));
 // the glint across his shades: a bright little ting and shimmer
 function sparkle(){
-  if (!AC || muted) return;
+  if (!AC || muted || AC.state !== 'running') return;
   const t = AC.currentTime + .02;
   [2093, 2637, 3136, 4186].forEach((f, i) => {
     const s0 = t + i * .045, o = AC.createOscillator(), o2 = AC.createOscillator(), g = AC.createGain(), pan = AC.createStereoPanner ? AC.createStereoPanner() : AC.createGain();
@@ -10845,7 +10947,7 @@ function sparkle(){
 addEventListener('pm-splash-glint', sparkle);
 // and as he drops in: a slide whistle on the way down, then a boing on each bounce, smaller every time
 function dropBoing(e){
-  if (!AC || muted) return;
+  if (!AC || muted || AC.state !== 'running') return;
   const t0 = AC.currentTime + .01, {fall, hits} = e.detail;
   { const o = AC.createOscillator(), g = AC.createGain(), lfo = AC.createOscillator(), lg = AC.createGain(), end = t0 + Math.max(.08, fall);
     o.type = 'sine'; o.frequency.setValueAtTime(1500, t0); o.frequency.exponentialRampToValueAtTime(380, end);
@@ -10868,13 +10970,7 @@ function dropBoing(e){
   });
 }
 addEventListener('pm-splash-drop', dropBoing);
-addEventListener('pm-splash-ending', () => {
-  const go = () => playIntro(menuReveal);
-  if (gestureSeen) { go(); return; }
-  const tp = $('tapStart'); tp.hidden = false;
-  const start = () => { tp.removeEventListener('click', start); tp.hidden = true; go(); };
-  tp.addEventListener('click', start);
-}, {once: true});
+addEventListener('pm-splash-ending', () => playIntro(menuReveal), {once: true});
 if (!document.getElementById('splash')) playIntro(menuReveal);
 })();
 </script>
