@@ -12,6 +12,7 @@ function frameFit(){
   r.classList.toggle('framed', framed);
   r.style.setProperty('--fw', fw + 'px'); r.style.setProperty('--fh', fh + 'px');
   FRAME_X = framed ? Math.round((vw - fw) / 2) : 0; FRAME_Y = framed ? Math.round((vh - fh) / 2) : 0;
+  r.style.setProperty('--fx', FRAME_X + 'px'); r.style.setProperty('--fy', FRAME_Y + 'px');   // whole pixels, so the canvas lands on the screen's own pixel grid
 }
 frameFit(); addEventListener('resize', frameFit);
 </script></head><body>
@@ -38,7 +39,7 @@ html,body{height:100%;margin:0;overflow:hidden;background:var(--lake-deep);color
    so it keeps its proportions and doesn't have to paint a whole monitor every frame. The transform makes the window the
    frame for everything fixed inside it */
 html.framed{background:radial-gradient(ellipse at 50% 40%,#1b1036 0%,#0a0718 55%,#05040b 100%)}
-html.framed body{position:fixed;left:50%;top:50%;width:var(--fw);height:var(--fh);transform:translate(-50%,-50%);border-radius:18px;
+html.framed body{position:fixed;left:var(--fx);top:var(--fy);width:var(--fw);height:var(--fh);transform:translateZ(0);
   box-shadow:0 0 0 1px rgba(255,255,255,.07),0 0 60px rgba(123,91,255,.18),0 30px 90px rgba(0,0,0,.7)}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .hud{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top,0px) + 10px) 16px 0;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none}
@@ -137,6 +138,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 .go{font:400 1.3rem var(--display);color:var(--ink);background:var(--sun);border:0;border-radius:12px;padding:12px 0;cursor:pointer;letter-spacing:.04em}
 .go:active{transform:translateY(1px)}
 .small{font-size:.92rem;opacity:.7}
+.perfline{margin:2px 0 0;font-size:.75rem;opacity:.4;text-align:center;font-variant-numeric:tabular-nums}.perfline:empty{display:none}
 .big{font-family:var(--display);font-size:2.4rem;line-height:1;font-variant-numeric:tabular-nums}
 [hidden]{display:none!important}
 .hud{z-index:4}
@@ -436,9 +438,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 @keyframes smBob{50%{transform:scale(1.07)}}
 @keyframes smShake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 /* slo-mo on: a light blue glow bursts out of the badge in the corner and rings the whole screen until it runs out */
-#slowAura{position:fixed;inset:0;pointer-events:none;z-index:31;mix-blend-mode:screen;opacity:0;transition:opacity .5s;--ax:calc(100% - 43px);--ay:calc(100% - 38px - env(safe-area-inset-bottom,0px));--ac:130,230,255;
-  box-shadow:inset 0 0 34px 8px rgba(var(--ac),.5),inset 0 0 120px 30px rgba(var(--ac),.2);transition:opacity .5s,box-shadow 1.2s}   /* --ac: the colour of the water on this lake */
-#slowAura.on{opacity:1;animation:auraBurst .6s cubic-bezier(.2,.8,.25,1) both,auraPulse 1.6s ease-in-out .6s infinite}
+#slowAura{position:fixed;inset:0;pointer-events:none;z-index:31;mix-blend-mode:screen;opacity:0;visibility:hidden;--ax:calc(100% - 43px);--ay:calc(100% - 38px - env(safe-area-inset-bottom,0px));--ac:130,230,255;
+  box-shadow:inset 0 0 34px 8px rgba(var(--ac),.5),inset 0 0 120px 30px rgba(var(--ac),.2);transition:opacity .5s,box-shadow 1.2s,visibility 0s .5s}   /* --ac: the colour of the water on this lake */
+#slowAura.on{opacity:1;visibility:visible;transition:opacity .5s,box-shadow 1.2s;animation:auraBurst .6s cubic-bezier(.2,.8,.25,1) both,auraPulse 1.6s ease-in-out .6s infinite}
 #slowAura i{position:absolute;left:var(--ax);top:var(--ay);width:240vmax;height:240vmax;margin:-120vmax 0 0 -120vmax;border-radius:50%;opacity:0;transform:scale(0);
   background:radial-gradient(circle,rgba(170,240,255,0) 52%,rgba(120,215,255,.25) 60%,rgba(200,248,255,.9) 66%,rgba(120,215,255,.3) 69%,rgba(120,215,255,0) 72%)}
 #slowAura.on i{animation:auraRing .7s cubic-bezier(.2,.7,.3,1) forwards}
@@ -654,6 +656,7 @@ body.attract .hud{opacity:0;transition:opacity .6s}
     </div>
     <p class="small nowplaying" id="nowPlaying" aria-live="polite"></p>
     <p class="small errline" id="errLine" hidden></p>
+    <p class="small perfline" id="perfLine"></p>
     <button class="go" id="resume" type="button">Resume</button>
     <div class="pauseLinks" id="pauseLinks">
       <button class="pbtn" id="restart" type="button">&#x21BB;&#xFE0E; Restart</button>
@@ -739,12 +742,13 @@ let W = 0, H = 0, dpr = 1, u = 1, L = 200, bx = 0, by = 0, py = 0;
 let glints = [], wavelets = [];
 
 // the screen's sharpness: up to twice the page's pixels, less on a phone that's struggling to keep up (see perfWatch)
-let DPR_CAP = 2;
-try { const v = +localStorage.getItem('glassoff-res'); if (v >= 1 && v <= 2) DPR_CAP = v; } catch (e) {}
+let DPR_CAP = 2, LITE = false;
+try { const v = +localStorage.getItem('glassoff-res'); if (v >= .75 && v <= 2) DPR_CAP = v; LITE = localStorage.getItem('glassoff-lite') === '1'; } catch (e) {}
+const PX_BUDGET = 1.35e6;   // the most pixels the lake is ever drawn at (about a phone's worth), however big or sharp the screen
 function resize(){
   try { reefReset(); } catch (e) {}
-  dpr = Math.min(window.devicePixelRatio || 1, 2, DPR_CAP);
   W = cv.clientWidth; H = cv.clientHeight;
+  dpr = Math.max(.75, Math.min(window.devicePixelRatio || 1, 2, DPR_CAP, Math.sqrt(PX_BUDGET / Math.max(1, W * H))));
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   u = Math.max(0.6, Math.min(W / 420, H / 820, 1.5));
   L = Math.min((W / 2 - 26 * u) / Math.sin(SAFE), H * 0.52);
@@ -2295,6 +2299,7 @@ function openPause(){
   $('pauseLinks').hidden = !playing; $('restart').hidden = !!HORSE;
   $('quit').textContent = HORSE ? '\u2302\uFE0E Quit HORSE' : '\u2302\uFE0E Main menu';
   $('errLine').hidden = !LAST_ERR; $('errLine').textContent = LAST_ERR ? 'Glitch: ' + LAST_ERR : '';   // so a screenshot of this tells me what broke
+  $('perfLine').textContent = playing ? `${FPS} fps · ${cv.width}×${cv.height}${LITE ? ' · lite' : ''}` : '';   // how smoothly it's running, for when something feels slow
   $('pause').hidden = false;
   pointers.clear(); keys.left = keys.right = false; keys.hold = false;
   if (AC && noiseG) noiseG.gain.setTargetAtTime(0, AC.currentTime, .05);
@@ -3047,7 +3052,7 @@ function drawWaterBlend(cam){
   const far = blendAt(cols, k + .18), near = blendAt(cols, k);   // the water ahead is a little further into the evening
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, `rgba(${far},${a})`); g.addColorStop(.55, `rgba(${blendAt(cols, k + .09)},${a * .85})`); g.addColorStop(1, `rgba(${near},${a * .75})`);
-  ctx.save(); ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = g; ctx.fillRect(cam, 0, W, H); ctx.restore();
+  ctx.save(); if (LITE) ctx.globalAlpha = .45; else ctx.globalCompositeOperation = 'soft-light'; ctx.fillStyle = g; ctx.fillRect(cam, 0, W, H); ctx.restore();   // (lite: a plain thin wash instead of the costly blend)
   // the plain colour wash and a warmer pool toward the sun are drawn with the sun's glow, in one soft layer (sunLight)
   const sky = skyNow(), sx = cam + W * sky.x;
   return c => {
@@ -8749,7 +8754,7 @@ function drawUnder(cam){
   // BACKGROUND PALETTE: everything under the surface is pulled toward the water's own colour. Strip out half the
   // saturation, then lay the depth tint over it, so the warm, saturated foreground palette (boat, rider, wake,
   // kickers, rails, tapes) is the only thing that pops
-  ctx.save(); ctx.globalCompositeOperation = 'saturation'; ctx.fillStyle = 'rgba(128,128,128,.5)'; ctx.fillRect(cam, 0, W, H); ctx.restore();
+  ctx.save(); if (LITE) { ctx.fillStyle = 'rgba(120,128,132,.16)'; } else { ctx.globalCompositeOperation = 'saturation'; ctx.fillStyle = 'rgba(128,128,128,.5)'; } ctx.fillRect(cam, 0, W, H); ctx.restore();
   const wg = ctx.createLinearGradient(0, 0, 0, H);
   wg.addColorStop(0, rgb(top.tint, top.a + .1)); wg.addColorStop(.5, rgb(mid.tint, mid.a + .04)); wg.addColorStop(1, rgb(bot.tint, bot.a + .08));
   ctx.fillStyle = wg; ctx.fillRect(cam, 0, W, H);
@@ -11020,14 +11025,21 @@ function perfWatch(ms){
   PERF.n++; PERF.ms += ms;
   if (now - PERF.t0 < 3000) return;
   const avg = PERF.ms / PERF.n; PERF.n = 0; PERF.ms = 0; PERF.t0 = now;
-  if (avg > 22 && dpr > 1.25 && now - PERF.lastDrop > 4000) {
-    PERF.lastDrop = now; DPR_CAP = Math.max(1.25, Math.round((dpr - .25) * 4) / 4);
+  PERF.avg = avg;
+  if (avg > 20 && now - PERF.lastDrop > 4000) {
+    PERF.lastDrop = now;
+    if (!LITE) { LITE = true; try { localStorage.setItem('glassoff-lite', '1'); } catch (e) {} return; }
+    if (dpr <= .76) return;
+    DPR_CAP = Math.max(.75, Math.floor((dpr - .2) * 4) / 4);
     try { localStorage.setItem('glassoff-res', String(DPR_CAP)); } catch (e) {}
     resize();
   }
 }
+let FPS_N = 0, FPS_T0 = 0, FPS = 0;
 function frame(t){
   requestAnimationFrame(frame);   // schedule first, so one bad frame can never stop the game
+  if (t - last < 1000 / 75 && t >= last) return;   // at most about 60 a second, even on a 120Hz or 144Hz screen
+  if (++FPS_N, t - FPS_T0 >= 1000) { FPS = Math.round(FPS_N * 1000 / (t - FPS_T0)); FPS_N = 0; FPS_T0 = t; }
   perfWatch(t - last);
   const dt = Math.max(0, Math.min(0.033, (t - last) / 1000)); last = t;   // the first frame after a load can arrive "before" last
   try {
