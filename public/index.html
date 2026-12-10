@@ -2890,6 +2890,7 @@ const COURSES = [
    fish: [['#9fae86', '#4c5a36'], ['#a9a888', '#5c5a3c'], ['#8fa48e', '#44583f']]}
 ];
 const LAYOUTS = {};
+const FEAT_TH_MAX = .9;   // the furthest out a feature sits: right by the edge of the screen, with its whole width still in view
 function courseLayout(c){
   if (LAYOUTS[c.id]) return LAYOUTS[c.id];
   const rnd = seeded(c.seed), feats = [];
@@ -2897,7 +2898,9 @@ function courseLayout(c){
   while (m < c.len - 110) {
     const kind = rnd() < c.kick ? 'kicker' : 'rail';
     if (rnd() < .62) side = -side;   // mostly alternate sides, sometimes stack two on one side
-    const th = side * (.25 + rnd() * (c.wide - .25));
+    // out across the lake, not bunched in the middle: most sit well out toward the edges, a few close to the wake.
+    // (one draw, as before, so the rest of each lake's layout, kinds, gaps and tapes, stays exactly as it was)
+    const th = side * (.22 + Math.pow(rnd(), .55) * (FEAT_TH_MAX - .22));
     const len = kind === 'rail' ? (rnd() < .5 ? 400 : 260) : 0;
     feats.push({m, kind, th, len, tape: false});
     m += c.gap[0] + rnd() * (c.gap[1] - c.gap[0]) + (kind === 'rail' ? len / M_PX : 0);
@@ -6957,34 +6960,51 @@ function drawPanthers(cam){
   for (const p of S.panthers) {
     const y = yAtM(p.m); if (y < -80 * u || y > H + 80 * u) continue;
     const ca = chanAt(p.m); if (ca.k < .5) continue;
-    let x = bankX(p.m, p.sd, 22 * u);
-    x = p.sd < 0 ? Math.max(cam + 40 * u, x) : Math.min(cam + W - 40 * u, x);   // kept on screen, in the trees
-    const R = 46 * u, rr = seeded(Math.floor(p.seed));
-    // the hollow: the canopy parts onto black
+    // where: deep in the trees, never over the water. Find the bank's furthest reach over the hollow's height, then sit
+    // the hollow in the middle of the band of forest between that and the edge of the screen. If the forest's too thin
+    // there (a narrow phone, a side creek cutting in), this one just doesn't show
+    const span = 34 * u / (M_PX * u);
+    let edge = p.sd < 0 ? -1e9 : 1e9;
+    for (let k = -2; k <= 2; k++) { const mm = p.m + k * span / 2, e = bankX(mm, p.sd, 0); edge = p.sd < 0 ? Math.max(edge, e) : Math.min(edge, e); }
+    if (p.R == null) {   // settled once, as it comes into view, so it never pops about as the view drifts
+      const scr = p.sd < 0 ? cam + 6 * u : cam + W - 6 * u, band = (scr - edge) * p.sd - 12 * u;   // usable forest past the waterline and its overhanging leaves
+      p.R = band < 36 * u ? 0 : Math.min(30 * u, band * .5); p.off = 12 * u + band * .5;
+      if (p.R) { const x0 = edge + p.sd * p.off; if (!inReeds(x0, p.m) || !inReeds(x0 - p.sd * p.R, p.m)) p.R = 0; }   // a side creek opening up right there
+    }
+    if (!p.R) continue;
+    const R = p.R, x = edge + p.sd * p.off;
+    const rr = seeded(Math.floor(p.seed));
+    // the hollow: not a hole punched in the picture, just the canopy getting darker and deeper toward the middle
     const g = ctx.createRadialGradient(x, y, 0, x, y, R);
-    g.addColorStop(0, 'rgba(0,0,0,.97)'); g.addColorStop(.55, 'rgba(2,6,3,.92)'); g.addColorStop(1, 'rgba(6,16,8,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, R * .85, R * 1.15, 0, 0, TAU); ctx.fill();
-    // leaves hanging round the edge of the gap
-    for (let i = 0; i < 9; i++) {
-      const a = rr() * TAU, d = R * (.62 + rr() * .2), lx = x + Math.cos(a) * d * .85, ly = y + Math.sin(a) * d * 1.15;
-      ctx.fillStyle = ['#12301a', '#1a3a20', '#24502a'][Math.floor(rr() * 3)];
-      ctx.beginPath(); ctx.ellipse(lx, ly, (5 + rr() * 5) * u, (3 + rr() * 3) * u, a, 0, TAU); ctx.fill();
+    g.addColorStop(0, 'rgba(3,9,5,.86)'); g.addColorStop(.45, 'rgba(7,18,10,.62)'); g.addColorStop(.8, 'rgba(13,30,18,.22)'); g.addColorStop(1, 'rgba(19,41,26,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, R, R * 1.2, 0, 0, TAU); ctx.fill();
+    // leaves in the canopy's own greens, crowding in round the gap (darker the further in), and one or two hanging
+    // across it so the eyes peer out from between them
+    const LC = ['#13291a', '#1c3a22', '#28502c', '#3a6a36'];
+    for (let i = 0; i < 14; i++) {
+      const a = rr() * TAU, d = R * (.55 + rr() * .45), lx = x + Math.cos(a) * d, ly = y + Math.sin(a) * d * 1.2, r = (4 + rr() * 5) * u;
+      ctx.fillStyle = LC[Math.min(3, Math.floor(d / R * 3 + rr()))];
+      ctx.beginPath(); ctx.ellipse(lx, ly, r, r * (.55 + rr() * .3), a + rr(), 0, TAU); ctx.fill();
     }
     // the eyes: slow blinks, and the pupils following you past
     if (t > p.blinkAt + .16) p.blinkAt = t + 2.5 + Math.random() * 4;
     const shut = t > p.blinkAt ? Math.max(0, 1 - Math.abs(t - p.blinkAt - .08) / .08) : 0, open = 1 - shut;
     p.look += (Math.max(-1, Math.min(1, (r.y - y) / (180 * u))) - p.look) * .05;
-    const ex = 8 * u, ew = 5.4 * u, eh = 3.1 * u * Math.max(.08, open);
+    const k = Math.min(1, R / (30 * u)), ex = 6 * u * k, ew = 3.9 * u * k, eh = 2.2 * u * k * Math.max(.08, open);
     ctx.save(); ctx.globalCompositeOperation = 'lighter';
-    const glow = ctx.createRadialGradient(x, y, 0, x, y, 20 * u); glow.addColorStop(0, `rgba(190,230,60,${(.18 * open).toFixed(3)})`); glow.addColorStop(1, 'rgba(190,230,60,0)');
-    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, 20 * u, 0, TAU); ctx.fill();
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, 13 * u * k); glow.addColorStop(0, `rgba(150,180,50,${(.09 * open).toFixed(3)})`); glow.addColorStop(1, 'rgba(150,180,50,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y, 13 * u * k, 0, TAU); ctx.fill();
     ctx.restore();
     for (const s2 of [-1, 1]) {
       const cx = x + s2 * ex - p.sd * 1 * u, cy = y + p.look * .6 * u;
-      const eg = ctx.createRadialGradient(cx, cy, 0, cx, cy, ew); eg.addColorStop(0, '#f6ff9a'); eg.addColorStop(.6, '#c8e83a'); eg.addColorStop(1, '#6e8a12');
+      const eg = ctx.createRadialGradient(cx, cy, 0, cx, cy, ew); eg.addColorStop(0, '#d9e07a'); eg.addColorStop(.6, '#a2b23a'); eg.addColorStop(1, '#3e4c14');
       ctx.fillStyle = eg; ctx.beginPath(); ctx.ellipse(cx, cy, ew, eh, s2 * .18, 0, TAU); ctx.fill();
-      if (open > .4) { ctx.fillStyle = '#050505'; ctx.beginPath(); ctx.ellipse(cx - p.sd * .6 * u, cy + p.look * .8 * u, .9 * u, eh * .85, 0, 0, TAU); ctx.fill(); }   // slit pupils
+      if (open > .4) { ctx.fillStyle = '#050505'; ctx.beginPath(); ctx.ellipse(cx - p.sd * .5 * u, cy + p.look * .6 * u, .7 * u * k, eh * .85, 0, 0, TAU); ctx.fill(); }   // slit pupils
     }
+    // a frond drooping over one side of the gap, catching the top of an eye
+    const fx = x + p.sd * ex * .9, fy = y - eh - 2.2 * u;
+    ctx.fillStyle = '#1c3a22'; ctx.beginPath(); ctx.ellipse(fx, fy, 6 * u * k, 2.4 * u * k, p.sd * .5, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#28502c'; ctx.beginPath(); ctx.ellipse(fx - .8 * u, fy - .6 * u, 4.2 * u * k, 1.5 * u * k, p.sd * .5, 0, TAU); ctx.fill();
   }
 }
 function drawChannel(cam){
@@ -7219,7 +7239,11 @@ function updateSnakes(dt, sp, r){
       if (q >= 1) { k.ph = 'dive'; k.t = 0; for (let i = 0; i < 20; i++) spawnPart(k.x + (Math.random() - .5) * 26 * u, k.y, (Math.random() - .5) * 200 * u, (Math.random() - .5) * 80 * u, (50 + Math.random() * 150) * u, 1.2); splashSnd(.3 * master(), 1100, .4); }
       // contact: any of its body that's down near your height and on top of you
       if (!k.hit && S.state === 'play' && S.crashT <= 0 && !S.grind) {
+        // up in the air you're knocked off wherever it looks to hit you: its body, raised up off the water as it's
+        // drawn, across you, raised up off the water as you're drawn. (On the water, it can still sail right over you)
+        const ry = r.y - S.z * .55 * ZUP;
         for (const p of snakeBody(k)) {
+          if (S.air && p.z >= 0 && Math.hypot(r.x - p.x, (ry - (p.y - p.z * .55 * ZUP)) * 1.1) < 17 * u) { k.hit = true; crash('Anaconda!'); break; }
           if (p.z > (S.air ? S.z : 0) + 26 * u) continue;   // it's going over you
           if (Math.hypot(r.x - p.x, (r.y - p.y) * 1.1) < 15 * u) { k.hit = true; crash('Anaconda!'); break; }
         }
