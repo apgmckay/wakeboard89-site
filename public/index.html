@@ -7239,13 +7239,12 @@ function updateSnakes(dt, sp, r){
       if (q >= 1) { k.ph = 'dive'; k.t = 0; for (let i = 0; i < 20; i++) spawnPart(k.x + (Math.random() - .5) * 26 * u, k.y, (Math.random() - .5) * 200 * u, (Math.random() - .5) * 80 * u, (50 + Math.random() * 150) * u, 1.2); splashSnd(.3 * master(), 1100, .4); }
       // contact: any of its body that's down near your height and on top of you
       if (!k.hit && S.state === 'play' && S.crashT <= 0 && !S.grind) {
-        // up in the air you're knocked off wherever it looks to hit you: its body, raised up off the water as it's
-        // drawn, across you, raised up off the water as you're drawn. (On the water, it can still sail right over you)
+        // you're knocked off wherever it looks to hit you, on the water or in the air: its body, raised up off the
+        // water as it's drawn, across you, as you're drawn. The only way out is out of its line
         const ry = r.y - S.z * .55 * ZUP;
         for (const p of snakeBody(k)) {
-          if (S.air && p.z >= 0 && Math.hypot(r.x - p.x, (ry - (p.y - p.z * .55 * ZUP)) * 1.1) < 17 * u) { k.hit = true; crash('Anaconda!'); break; }
-          if (p.z > (S.air ? S.z : 0) + 26 * u) continue;   // it's going over you
-          if (Math.hypot(r.x - p.x, (r.y - p.y) * 1.1) < 15 * u) { k.hit = true; crash('Anaconda!'); break; }
+          if (p.z < 0) continue;   // the bit still under the water behind it
+          if (Math.hypot(r.x - p.x, (ry - (p.y - p.z * .55 * ZUP)) * 1.1) < 17 * u || Math.hypot(r.x - p.x, (r.y - p.y) * 1.1) < 13 * u && p.z < S.z + 26 * u) { k.hit = true; crash('Anaconda!'); break; }
         }
       }
     } else { k.y += 520 * u * dt; k.z = -1; }
